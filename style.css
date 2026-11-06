@@ -1,0 +1,22 @@
+/* Centre the game. It is drawn at high resolution, so it scales smoothly. */
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #120a06;
+  overflow: hidden;
+  touch-action: none;          /* stop mobile browsers scrolling/zooming on taps */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#game {
+  display: block;
+  image-rendering: auto;             /* smooth scaling (the canvas is already 960x540) */
+  box-shadow: 0 0 0 2px #2a1608, 0 8px 40px rgba(0, 0, 0, 0.7);
+}
