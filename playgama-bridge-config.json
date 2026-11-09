@@ -1,0 +1,11 @@
+{
+    "advertisement": {
+        "interstitial": {
+            "placements": [
+                {
+                    "id": "game_over"
+                }
+            ]
+        }
+    }
+}

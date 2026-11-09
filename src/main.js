@@ -14,8 +14,12 @@
 // =====================================================================
 const CONFIG = {
   // ---- Screen ----
-  width: 320, height: 180,        // the game is laid out on a 320x180 grid...
-  renderScale: 3,                 // ...but drawn at 3x that resolution, so it looks smooth, not blocky
+  // The game is laid out in "game units". The height is 180 units and the
+  // width follows the window's shape, so the game always fills the screen:
+  // 320 x 180 on a 16:9 screen, 180 x 180 in a square window, and so on.
+  // (Portrait windows keep 180 wide and grow taller instead.) resize() sets these.
+  width: 320, height: 180,
+  renderScale: 3,                 // drawn at 2-3x that resolution so it looks smooth, not blocky
 
   // ---- Camera and the land far below ----
   track: {
@@ -139,31 +143,33 @@ const Game = {
     Sound.play('select');
     Sound.setBiome(0, 0);
     this.banner(BIOMES[0].name, 'ZONE 1');
-    CG.gameplayStart();
+    // The very first flight teaches the controls
+    if (Tutorial.needed()) Tutorial.start(); else Tutorial.active = false;
+    Platform.gameplayStart();
   },
 
   gameOver() {
     this.state = 'gameover';
     this.overT = 0;
-    CG.gameplayStop();
+    Platform.gameplayStop();
     this.finalScore = this.score();
     if (this.finalScore > this.highScore) {
       this.highScore = this.finalScore;
       this.newHigh = true;
-      CG.setItem('stoneAgeDashHigh', this.highScore);
-      CG.happytime();
+      Platform.setItem('stoneAgeDashHigh', this.highScore);
+      Platform.happytime();
     }
   },
 
   // fromBlur: the tab lost focus. CrazyGames handles that itself, so we
   // don't send gameplayStop for it (the docs ask for this).
   togglePause(fromBlur) {
-    if (this.state === 'playing') { this.state = 'paused'; Sound.stopMusic(); if (!fromBlur) CG.gameplayStop(); }
-    else if (this.state === 'paused') { this.state = 'playing'; Sound.setBiome(this.biome, this.loop); CG.gameplayStart(); }
+    if (this.state === 'playing') { this.state = 'paused'; Sound.stopMusic(); if (!fromBlur) Platform.gameplayStop(); }
+    else if (this.state === 'paused') { this.state = 'playing'; Sound.setBiome(this.biome, this.loop); Platform.gameplayStart(); }
   },
 };
 
-function loadHighScore() { Game.highScore = Math.max(Game.highScore, parseInt(CG.getItem('stoneAgeDashHigh') || '0', 10) || 0); }
+function loadHighScore() { Game.highScore = Math.max(Game.highScore, parseInt(Platform.getItem('stoneAgeDashHigh') || '0', 10) || 0); }
 loadHighScore();
 
 // =====================================================================
@@ -177,7 +183,7 @@ const Input = {
     ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
     ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
     Space: 'attack', KeyX: 'attack', KeyJ: 'attack', Enter: 'start',
-    KeyP: 'pause', Escape: 'pause', KeyM: 'mute',
+    KeyP: 'pause', KeyM: 'mute',          // (not Esc: browsers use it to leave full screen)
   },
   touches: {},   // touch id -> { x0, y0, moved }
 
@@ -208,6 +214,13 @@ window.addEventListener('blur', () => {
   Input.releaseAll();
   if (Game.state === 'playing') Game.togglePause(true);
 });
+// Hidden tab or minimized browser: no sound, and the game pauses
+document.addEventListener('visibilitychange', () => {
+  Sound.silence('hidden', document.hidden);
+  if (document.hidden) { Input.releaseAll(); if (Game.state === 'playing') Game.togglePause(true); }
+});
+// No browser menu on right-click or long press
+window.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // =====================================================================
 //  PARTICLES (in the 3D world): dust, sparks, floating score text...
@@ -274,11 +287,11 @@ const Particles = {
 //  AMBIENT PARTICLES (screen space): fireflies, snow, spray, embers, dust
 // =====================================================================
 const AMBIENT_TYPES = {
-  fireflies: { rate: 3, max: 24, spawn: () => ({ x: rand(0, 340), y: rand(50, 150), vx: rand(-12, 4), vy: rand(-5, 5), life: rand(3, 5), ph: rand(0, 6) }) },
-  snow:      { rate: 45, max: 140, spawn: () => ({ x: rand(0, 380), y: -4, vx: rand(-90, -50), vy: rand(30, 55), life: 5, size: Math.random() < 0.2 ? 2 : 1 }) },
-  spray:     { rate: 10, max: 30, spawn: () => ({ x: Math.random() < 0.5 ? rand(0, 90) : rand(230, 320), y: 182, vx: rand(-20, 20), vy: rand(-110, -50), life: 1.2, gravity: 160 }) },
-  embers:    { rate: 6, max: 26, spawn: () => ({ x: rand(0, 340), y: 182, vx: rand(-25, -5), vy: rand(-40, -20), life: 5, ph: rand(0, 6) }) },
-  dust:      { rate: 6, max: 30, spawn: () => ({ x: rand(0, 340), y: rand(20, 160), vx: rand(-14, -4), vy: rand(-4, 4), life: rand(4, 6), ph: rand(0, 6) }) },
+  fireflies: { rate: 3, max: 24, spawn: () => ({ x: rand(0, CONFIG.width + 20), y: rand(50, CONFIG.height - 30), vx: rand(-12, 4), vy: rand(-5, 5), life: rand(3, 5), ph: rand(0, 6) }) },
+  snow:      { rate: 45, max: 140, spawn: () => ({ x: rand(0, CONFIG.width + 60), y: -4, vx: rand(-90, -50), vy: rand(30, 55), life: 5, size: Math.random() < 0.2 ? 2 : 1 }) },
+  spray:     { rate: 10, max: 30, spawn: () => ({ x: Math.random() < 0.5 ? rand(0, 90) : rand(CONFIG.width - 90, CONFIG.width), y: CONFIG.height + 2, vx: rand(-20, 20), vy: rand(-110, -50), life: 1.2, gravity: 160 }) },
+  embers:    { rate: 6, max: 26, spawn: () => ({ x: rand(0, CONFIG.width + 20), y: CONFIG.height + 2, vx: rand(-25, -5), vy: rand(-40, -20), life: 5, ph: rand(0, 6) }) },
+  dust:      { rate: 6, max: 30, spawn: () => ({ x: rand(0, CONFIG.width + 20), y: rand(20, CONFIG.height - 20), vx: rand(-14, -4), vy: rand(-4, 4), life: rand(4, 6), ph: rand(0, 6) }) },
 };
 
 const Ambient = {
@@ -302,7 +315,7 @@ const Ambient = {
       p.y += p.vy * dt;
       if (p.kind === 'fireflies') { p.vx += Math.sin(p.t * 2 + p.ph) * 10 * dt; p.vy += Math.cos(p.t * 1.7 + p.ph) * 10 * dt; }
     }
-    this.list = this.list.filter(p => p.t < p.life && p.x > -20 && p.y < 190);
+    this.list = this.list.filter(p => p.t < p.life && p.x > -20 && p.y < CONFIG.height + 10);
   },
   draw(ctx) {
     for (const p of this.list) {
@@ -323,7 +336,7 @@ const Ambient = {
     // Wind streaks in the mountains
     if (this.list.some(p => p.kind === 'snow') && Math.abs(this.wind) > 25) {
       for (let i = 0; i < 4; i++) {
-        const y = 30 + i * 31, x = 320 - ((Game.time * 260 + i * 97) % 380);
+        const y = 30 + i * 31, x = CONFIG.width - ((Game.time * 260 + i * 97) % (CONFIG.width + 60));
         Paint.rect(ctx, 'rgba(255,255,255,0.35)', Math.round(x), y, 14, 1);
       }
     }
@@ -369,17 +382,35 @@ const Lighting = {
 // =====================================================================
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-canvas.width = CONFIG.width * CONFIG.renderScale;
-canvas.height = CONFIG.height * CONFIG.renderScale;
-
-// Fill the window while keeping the 16:9 shape
+// Fill the whole window, whatever its shape: no empty bars, nothing stretched.
+// The game is 180 units tall and as wide as the window's shape needs.
 function resize() {
-  const s = Math.min(window.innerWidth / CONFIG.width, window.innerHeight / CONFIG.height);
-  canvas.style.width = Math.floor(CONFIG.width * s) + 'px';
-  canvas.style.height = Math.floor(CONFIG.height * s) + 'px';
+  const ww = Math.max(1, window.innerWidth), wh = Math.max(1, window.innerHeight);
+  const aspect = ww / wh;
+  if (aspect >= 1) { CONFIG.width = Math.round(180 * aspect); CONFIG.height = 180; }
+  else { CONFIG.width = 180; CONFIG.height = Math.round(180 / aspect); }
+  // Draw at about the screen's real pixel density (2x-3x), for sharp edges
+  CONFIG.renderScale = clamp(Math.ceil(wh * (window.devicePixelRatio || 1) / CONFIG.height), 2, 3);
+  canvas.width = Math.round(CONFIG.width * CONFIG.renderScale);
+  canvas.height = Math.round(CONFIG.height * CONFIG.renderScale);
+  canvas.style.width = ww + 'px';
+  canvas.style.height = wh + 'px';
+  Lighting.canvas = null;      // the cave darkness layer is re-made at the new size
 }
 window.addEventListener('resize', resize);
 resize();
+
+// ---- On-screen buttons in the top-right corner ----
+const MUTE_BUTTON = { get x() { return CONFIG.width - 14; }, y: 1, w: 13, h: 12 };
+const PAUSE_BUTTON = { get x() { return CONFIG.width - 28; }, y: 1, w: 13, h: 12 };   // shown on touch screens
+const inButton = (p, b) => p.x >= b.x - 2 && p.x <= b.x + b.w + 2 && p.y >= b.y - 2 && p.y <= b.y + b.h + 2;
+function toggleSoundButton() { Sound.init(); Sound.toggleMute(); }
+// Mouse clicks (touch screens are handled below)
+canvas.addEventListener('mousedown', (e) => {
+  const r = canvas.getBoundingClientRect();
+  const p = { x: (e.clientX - r.left) / r.width * CONFIG.width, y: (e.clientY - r.top) / r.height * CONFIG.height };
+  if (inButton(p, MUTE_BUTTON)) { e.preventDefault(); toggleSoundButton(); }
+});
 
 // ---- Touch: drag anywhere to steer (like a joystick), tap to swing the club ----
 function touchPos(t) {
@@ -392,8 +423,9 @@ window.addEventListener('touchstart', (e) => {
   Game.touchUsed = true;
   for (const t of e.changedTouches) {
     const p = touchPos(t);
-    // Small pause button in the top-right corner
-    if (p.x > CONFIG.width - 22 && p.y < 20 && (Game.state === 'playing' || Game.state === 'paused')) { Game.togglePause(); continue; }
+    // Mute and pause buttons in the top-right corner
+    if (inButton(p, MUTE_BUTTON)) { toggleSoundButton(); continue; }
+    if (inButton(p, PAUSE_BUTTON) && (Game.state === 'playing' || Game.state === 'paused')) { Game.togglePause(); continue; }
     if (Game.state === 'paused') { Game.togglePause(); continue; }
     if (Game.state !== 'playing') { Input.tap('start'); continue; }
     Input.touches[t.identifier] = { x0: p.x, y0: p.y, moved: false };
@@ -437,7 +469,7 @@ function update(dt) {
   } else if (Game.state === 'gameover') {
     Game.overT += dt;
     Particles.update(dt);
-    if (Game.overT > 1 && Input.startPressed && !CG.adBusy) CG.midgameAd(() => Game.startRun());
+    if (Game.overT > 1 && Input.startPressed && !Platform.adBusy) Platform.midgameAd(() => Game.startRun());
   } else if (Game.state === 'playing') {
     updatePlaying(dt);
   }
@@ -453,6 +485,7 @@ function updatePlaying(dt) {
 
   World.ensure(Game.camZ, Game.speed);
   Player.update(dt, Input);
+  Tutorial.update(dt);
   // The camera glides after the hero (sideways and up/down); the sky drifts on curves
   Game.camX += (Player.x * CONFIG.track.camFollow - Game.camX) * Math.min(1, dt * 5);
   Game.camY += (Player.y + CONFIG.track.camAbove - Game.camY) * Math.min(1, dt * 4);
@@ -504,7 +537,7 @@ function render() {
   ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, CONFIG.width, CONFIG.height);
-  if (Game.state === 'title') { drawTitle(); return; }
+  if (Game.state === 'title') { drawTitle(); drawMuteButton(); return; }
 
   ctx.save();
   if (Game.shakeT > 0) {
@@ -538,8 +571,30 @@ function render() {
   ctx.restore();
 
   drawHUD();
+  if (Game.state === 'playing' || Game.state === 'paused') Tutorial.draw(ctx);
   if (Game.state === 'paused') drawPause();
   if (Game.state === 'gameover') drawGameOver();
+  drawMuteButton();
+}
+
+// A speaker icon: sound waves when on, a red cross when muted
+function drawMuteButton() {
+  const b = MUTE_BUTTON, on = !Sound.isSilent() || (!Sound.muted && !Sound.silencedBy.portal);
+  const muted = Sound.muted || Sound.silencedBy.portal;
+  ctx.fillStyle = 'rgba(10,6,4,0.55)';
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(b.x, b.y, b.w, b.h, 2) : ctx.rect(b.x, b.y, b.w, b.h); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(b.x + 2.5, b.y + 4.5, 2, 3);
+  ctx.beginPath(); ctx.moveTo(b.x + 4.5, b.y + 4.5); ctx.lineTo(b.x + 7, b.y + 2.5); ctx.lineTo(b.x + 7, b.y + 9.5); ctx.lineTo(b.x + 4.5, b.y + 7.5); ctx.closePath(); ctx.fill();
+  ctx.lineWidth = 0.9; ctx.lineCap = 'round';
+  if (muted) {
+    ctx.strokeStyle = '#ff6a5a';
+    ctx.beginPath(); ctx.moveTo(b.x + 8.3, b.y + 4.3); ctx.lineTo(b.x + 11, b.y + 7.7); ctx.moveTo(b.x + 11, b.y + 4.3); ctx.lineTo(b.x + 8.3, b.y + 7.7); ctx.stroke();
+  } else if (on) {
+    ctx.strokeStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(b.x + 7.5, b.y + 6, 2, -0.9, 0.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(b.x + 7.5, b.y + 6, 3.6, -0.9, 0.9); ctx.stroke();
+  }
 }
 
 const pad = (n, len) => String(n).padStart(len, '0');
@@ -550,9 +605,10 @@ function drawHUD() {
   for (let i = 0; i < CONFIG.maxHearts; i++) Sprites.draw(ctx, 'heart', i < Game.hearts ? 0 : 1, 8 + i * 10, 11);
   Sprites.draw(ctx, 'coin', 0, 44, 12);
   T(ctx, 'X' + pad(Game.coins, 3), 50, 4, '#ffe25a', { shadow: '#1a0e0a' });
-  T(ctx, 'SCORE ' + pad(Game.score(), 6), 168, 4, '#ffffff', { align: 'center', shadow: '#1a0e0a' });
-  T(ctx, 'HI ' + pad(Math.max(Game.highScore, Game.score()), 6), CONFIG.width - (Game.touchUsed ? 26 : 4), 4, '#b8d8ff', { align: 'right', shadow: '#1a0e0a' });
-  if (Game.touchUsed) { Paint.rect(ctx, '#ffffff', CONFIG.width - 15, 3, 2, 7); Paint.rect(ctx, '#ffffff', CONFIG.width - 10, 3, 2, 7); }
+  // (on narrow screens the word SCORE is left out so nothing overlaps)
+  T(ctx, (CONFIG.width < 260 ? '' : 'SCORE ') + pad(Game.score(), 6), CONFIG.width / 2 + 8, 4, '#ffffff', { align: 'center', shadow: '#1a0e0a' });
+  T(ctx, 'HI ' + pad(Math.max(Game.highScore, Game.score()), 6), CONFIG.width - (Game.touchUsed ? 32 : 18), 4, '#b8d8ff', { align: 'right', shadow: '#1a0e0a' });
+  if (Game.touchUsed) { const b = PAUSE_BUTTON; Paint.rect(ctx, '#ffffff', b.x + 4, b.y + 3, 2, 7); Paint.rect(ctx, '#ffffff', b.x + 8, b.y + 3, 2, 7); }
   // Biome name and distance
   const name = BIOMES[Game.biome].name + (Game.loop > 0 ? '  LOOP ' + (Game.loop + 1) : '');
   T(ctx, name, CONFIG.width - 4, 17, '#ffffff', { align: 'right', shadow: '#1a0e0a' });
@@ -572,8 +628,8 @@ function drawHUD() {
   if (Game.bannerT > 0) {
     const k = Game.bannerT;
     const slide = k > 2.3 ? (k - 2.3) * 300 : 0;
-    T(ctx, Game.bannerTitle, 160 + slide, 40, '#ffe25a', { align: 'center', scale: 2, outline: '#1a0e0a' });
-    if (Game.bannerSub) T(ctx, Game.bannerSub, 160 - slide, 56, '#ffffff', { align: 'center', outline: '#1a0e0a' });
+    T(ctx, Game.bannerTitle, CONFIG.width / 2 + slide, 40, '#ffe25a', { align: 'center', scale: 2, outline: '#1a0e0a' });
+    if (Game.bannerSub) T(ctx, Game.bannerSub, CONFIG.width / 2 - slide, 56, '#ffffff', { align: 'center', outline: '#1a0e0a' });
   }
 }
 
@@ -586,17 +642,20 @@ function panel(x, y, w, h) {
 
 function drawPause() {
   Paint.rect(ctx, 'rgba(0,0,0,0.45)', 0, 0, CONFIG.width, CONFIG.height);
-  panel(90, 60, 140, 60);
-  Sprites.text(ctx, 'PAUSED', 160, 72, '#ffe25a', { align: 'center', scale: 2, outline: '#1a0e0a' });
-  Sprites.text(ctx, Game.touchUsed ? 'TAP TO RESUME' : 'P TO RESUME', 160, 94, '#ffffff', { align: 'center' });
-  Sprites.text(ctx, 'M: SOUND ' + (Sound.muted ? 'OFF' : 'ON'), 160, 105, '#b8d8ff', { align: 'center' });
+  const cx = CONFIG.width / 2, cy = CONFIG.height / 2;
+  panel(cx - 70, cy - 30, 140, 60);
+  Sprites.text(ctx, 'PAUSED', cx, cy - 18, '#ffe25a', { align: 'center', scale: 2, outline: '#1a0e0a' });
+  Sprites.text(ctx, Game.touchUsed ? 'TAP TO RESUME' : 'P TO RESUME', cx, cy + 4, '#ffffff', { align: 'center' });
+  Sprites.text(ctx, 'M: SOUND ' + (Sound.muted ? 'OFF' : 'ON'), cx, cy + 15, '#b8d8ff', { align: 'center' });
 }
 
 function drawGameOver() {
   Paint.rect(ctx, 'rgba(0,0,0,0.5)', 0, 0, CONFIG.width, CONFIG.height);
-  panel(66, 26, 188, 132);
+  const pw = Math.min(188, CONFIG.width - 8), px = (CONFIG.width - pw) / 2, py = (CONFIG.height - 132) / 2;
+  const cx = CONFIG.width / 2, L = px + 12, R = px + pw - 12;
+  panel(px, py, pw, 132);
   const T = Sprites.text.bind(Sprites);
-  T(ctx, 'GAME OVER', 160, 36, '#ff7a4a', { align: 'center', scale: 2, outline: '#1a0e0a' });
+  T(ctx, 'GAME OVER', cx, py + 10, '#ff7a4a', { align: 'center', scale: 2, outline: '#1a0e0a' });
   const rows = [
     ['DISTANCE', Game.meters() + 'M'],
     ['COINS', String(Game.coins)],
@@ -604,54 +663,69 @@ function drawGameOver() {
     ['BIOME', BIOMES[Game.biome].name],
     ['LOOP', String(Game.loop + 1)],
   ];
-  rows.forEach(([a, b], i) => { T(ctx, a, 78, 58 + i * 10, '#d8c8a8'); T(ctx, b, 242, 58 + i * 10, '#ffffff', { align: 'right' }); });
-  T(ctx, 'SCORE', 78, 114, '#ffe25a');
-  T(ctx, pad(Game.finalScore, 6), 242, 114, '#ffe25a', { align: 'right' });
-  if (Game.newHigh && Math.floor(Game.time * 4) % 2) T(ctx, 'NEW HIGH SCORE!', 160, 126, '#7cf07a', { align: 'center' });
-  else if (!Game.newHigh) T(ctx, 'HI ' + pad(Game.highScore, 6), 160, 126, '#b8d8ff', { align: 'center' });
-  if (CG.adBusy) T(ctx, 'LOADING...', 160, 142, '#ffffff', { align: 'center' });   // waiting for an ad: input is blocked
+  rows.forEach(([a, b], i) => { T(ctx, a, L, py + 32 + i * 10, '#d8c8a8'); T(ctx, b, R, py + 32 + i * 10, '#ffffff', { align: 'right' }); });
+  T(ctx, 'SCORE', L, py + 88, '#ffe25a');
+  T(ctx, pad(Game.finalScore, 6), R, py + 88, '#ffe25a', { align: 'right' });
+  if (Game.newHigh && Math.floor(Game.time * 4) % 2) T(ctx, 'NEW HIGH SCORE!', cx, py + 100, '#7cf07a', { align: 'center' });
+  else if (!Game.newHigh) T(ctx, 'HI ' + pad(Game.highScore, 6), cx, py + 100, '#b8d8ff', { align: 'center' });
+  if (Platform.adBusy) T(ctx, 'LOADING...', cx, py + 116, '#ffffff', { align: 'center' });   // waiting for an ad: input is blocked
   else if (Game.overT > 1 && Math.floor(Game.time * 2) % 2 === 0) {
-    T(ctx, Game.touchUsed ? 'TAP TO RETRY' : 'PRESS SPACE TO RETRY', 160, 142, '#ffffff', { align: 'center' });
+    T(ctx, Game.touchUsed ? 'TAP TO RETRY' : 'PRESS SPACE TO RETRY', cx, py + 116, '#ffffff', { align: 'center' });
   }
 }
 
 function drawTitle() {
   const t = Game.time;
+  // Tall (portrait) windows: the scenery sits at the bottom, the sky fills the top
+  const extra = Math.max(0, CONFIG.height - 180);
+  Paint.rect(ctx, BIOMES[0].sky[0], 0, 0, CONFIG.width, extra + 1);
+  ctx.save();
+  ctx.translate(0, extra);
   World.drawBiomeBackground(ctx, 0, TITLE_CAM + Math.sin(t * 0.2) * 20, t);
+  ctx.restore();
   // The cliff the hero stands on
   const tiles = Sprites.tilesFor('jungle', BIOMES[0].tiles);
-  const cliffX = 206, cliffY = 124;
-  for (let x = cliffX; x < CONFIG.width; x += 16) {
+  const W = CONFIG.width, H = CONFIG.height, narrow = W < 260, ts = narrow ? 0.8 : 1;
+  const cliffX = W - 114, cliffY = H - 56;
+  for (let x = cliffX; x < W; x += 16) {
     ctx.drawImage(tiles.top, x, cliffY, 16, 8);
-    for (let y = cliffY + 8; y < 180; y += 16) ctx.drawImage(tiles.fill, x, y, 16, 16);
+    for (let y = cliffY + 8; y < H; y += 16) ctx.drawImage(tiles.fill, x, y, 16, 16);
     for (let gx = 0; gx < 16; gx += 3) if ((x + gx) % 7 < 3) Paint.rect(ctx, '#9ade4a', x + gx, cliffY - 2, 1, 2);
   }
-  Paint.rect(ctx, '#1a0e0a', cliffX, cliffY, 1, 56);
-  Paint.rect(ctx, 'rgba(0,0,0,0.3)', cliffX + 1, cliffY + 3, 3, 53);
+  Paint.rect(ctx, '#1a0e0a', cliffX, cliffY, 1, H - cliffY);
+  Paint.rect(ctx, 'rgba(0,0,0,0.3)', cliffX + 1, cliffY + 3, 3, H - cliffY - 3);
   // Hero: idle with blinking, then a victory pose with the club raised
   const victory = (t % 6) > 3.6;
   const blink = (t % 2.7) < 0.12;
-  Player.drawPoseSide(ctx, victory ? 'victory' : 'idle', victory ? 'happy' : (blink ? 'blink' : 'normal'), 254, cliffY);
+  Player.drawPoseSide(ctx, victory ? 'victory' : 'idle', victory ? 'happy' : (blink ? 'blink' : 'normal'), W - 66, cliffY);
   Ambient.draw(ctx);
-  // Logo and prompts
-  Sprites.blit(ctx, Sprites.logo, 4, 6 + Math.sin(t * 1.5));
-  if (Math.floor(t * 2.2) % 2 === 0) Sprites.text(ctx, Game.touchUsed ? 'TAP TO START' : 'PRESS SPACE', 116, 92, '#ffffff', { align: 'center', outline: '#1a0e0a' });
-  Sprites.text(ctx, 'HI SCORE ' + pad(Game.highScore, 6), 116, 106, '#ffe25a', { align: 'center', outline: '#1a0e0a' });
-  Paint.rect(ctx, 'rgba(10,6,4,0.65)', 0, 156, CONFIG.width, 24);
-  Sprites.text(ctx, 'FLY: ARROWS / WASD     CLUB: SPACE / X', 160, 159, '#ffffff', { align: 'center' });
-  Sprites.text(ctx, 'PAUSE: P     MUTE: M', 160, 166, '#ffffff', { align: 'center' });
-  Sprites.text(ctx, 'TOUCH: DRAG TO STEER, TAP TO SWING', 160, 173, '#c8c8c8', { align: 'center' });
+  // Logo (shrinks to fit narrow screens) and prompts under it
+  const logo = Sprites.logo, lw = Math.min(logo.lw, W - 8), lh = lw * logo.lh / logo.lw;
+  const lx = narrow ? (W - lw) / 2 : 4;
+  Sprites.blit(ctx, logo, lx, 6 + Math.sin(t * 1.5), lw, lh);
+  const tx = narrow ? W / 2 : lx + lw / 2, ty = narrow ? lh + 12 : 92;
+  if (Math.floor(t * 2.2) % 2 === 0) Sprites.text(ctx, Game.touchUsed ? 'TAP TO START' : 'PRESS SPACE', tx, ty, '#ffffff', { align: 'center', outline: '#1a0e0a', scale: ts });
+  Sprites.text(ctx, 'HI SCORE ' + pad(Game.highScore, 6), tx, ty + 13 * ts, '#ffe25a', { align: 'center', outline: '#1a0e0a', scale: ts });
+  // Short control hints (the first flight teaches them properly)
+  Paint.rect(ctx, 'rgba(10,6,4,0.65)', 0, H - 17, W, 17);
+  Sprites.text(ctx, Game.touchUsed ? 'DRAG TO STEER  -  TAP TO SWING' : 'FLY: ARROWS / WASD   CLUB: SPACE / X', W / 2, H - 14, '#ffffff', { align: 'center', scale: ts });
+  Sprites.text(ctx, 'PAUSE: P   MUTE: M', W / 2, H - 7, '#c8c8c8', { align: 'center', scale: ts });
 }
 
 // =====================================================================
 //  MAIN LOOP: fixed-timestep updates, render every animation frame
 // =====================================================================
-Sprites.init();
-World.reset();          // so the title screen has a world to look at
-CG.init().then(() => { loadHighScore(); CG.loadingDone(); });
-Player.reset();
 let lastTime = performance.now();
 let accumulator = 0;
+let firstFrameShown = false;
+function startGame() {
+  Sprites.init();
+  World.reset();          // so the title screen has a world to look at
+  Player.reset();
+  loadHighScore();        // saved data was loaded by Platform.init
+  lastTime = performance.now();
+  requestAnimationFrame(frame);
+}
 function frame(now) {
   accumulator += Math.min(0.25, (now - lastTime) / 1000);   // avoid a huge catch-up after a tab switch
   lastTime = now;
@@ -662,6 +736,7 @@ function frame(now) {
     steps++;
   }
   render();
+  if (!firstFrameShown) { firstFrameShown = true; Platform.loadingDone(); }   // the title screen is playable now
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+Platform.init().then(startGame);

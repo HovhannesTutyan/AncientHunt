@@ -5,22 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>Stone Age Dash</title>
   <link rel="stylesheet" href="style.css">
-  <!-- CrazyGames SDK (the game still works without it, e.g. when opened locally) -->
-  <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+  <!-- PORTAL_SDK: tools/package.ps1 puts the CrazyGames or Playgama SDK script here.
+       Without it (like this file) the game runs on its own, e.g. when opened locally. -->
 </head>
 <body>
-  <!-- The whole game draws into this 320x180 canvas; CSS scales it up. -->
+  <!-- The whole game draws into this canvas, which fills the window. -->
   <canvas id="game" width="320" height="180"></canvas>
 
   <!-- Plain scripts (no modules) so the game also works when opened as a file. -->
   <script src="src/sprites.js"></script>
   <script src="src/audio.js"></script>
-  <script src="src/crazygames.js"></script>
+  <script src="src/platform.js"></script>
   <script src="src/biomes.js"></script>
   <script src="src/player.js"></script>
   <script src="src/enemies.js"></script>
   <script src="src/coins.js"></script>
   <script src="src/powerups.js"></script>
+  <script src="src/tutorial.js"></script>
   <script src="src/main.js"></script>
 </body>
 </html>

@@ -104,7 +104,7 @@ const Player = {
 
   // Returns true if the hit counted
   hurt() {
-    if (this.invulnT > 0 || this.dead) return false;
+    if (this.invulnT > 0 || this.dead || Tutorial.active) return false;   // no damage while learning
     Game.shake(3, 0.25);
     if (this.rideT > 0) {
       // The baby dino buddy takes the hit for you and flies off

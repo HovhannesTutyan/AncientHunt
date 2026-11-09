@@ -1,8 +1,9 @@
 # Stone Age Dash
 
 A retro sky-runner set in the prehistoric age, made with plain HTML5 Canvas and vanilla JavaScript.
-There are no frameworks, no build step and no image or sound files. Every sprite is a pixel array in code
-(smoothed with the Scale2x algorithm so it doesn't look blocky), and every sound is generated live with the Web Audio API.
+There are no frameworks and no build step. Every sprite is a pixel array in code (smoothed with the Scale2x algorithm
+so it doesn't look blocky). Music and sound effects are CC0 (public domain) recordings in `audio/`; see `audio/CREDITS.txt`.
+The game fills any window shape, with no black bars, and the first flight has a short tutorial.
 
 ## How to run
 
@@ -17,8 +18,8 @@ The game works straight from the file because it uses plain `<script>` tags rath
 |---|---|---|
 | Fly up / down / left / right | Arrow keys or W A S D | Drag anywhere (like a joystick) |
 | Club attack (throws fireballs with the torch) | Space / X / J | Tap |
-| Pause | P / Escape | Pause button in the top-right corner |
-| Mute | M | — |
+| Pause | P | Pause button in the top-right corner |
+| Mute | M or the speaker button (top-right) | Speaker button |
 | Start / Retry | Space / Enter | Tap |
 
 ## The game
@@ -49,6 +50,7 @@ throw fireballs, the feather gives you swift wings (faster steering plus a coin 
 ```
 index.html        page + script order
 style.css         centring and scaling
+src/platform.js   CrazyGames / Playgama SDK integration (one object, safe without an SDK)
 src/main.js       CONFIG (all tuning values), game loop, states, input, HUD, screens, particles, lighting
 src/player.js     the flying hero: steering, attack, damage, drawing
 src/enemies.js    ENEMY_TYPES list + the Sky Tyrant boss
@@ -56,29 +58,41 @@ src/coins.js      coin patterns (lines, rings, waves, zigzags, spirals) and the 
 src/powerups.js   POWERUP_TYPES list + fireballs
 src/biomes.js     BIOMES list, HAZARDS list (columns, bridges, ropes, vines...), world generation, the pseudo-3D renderer
 src/sprites.js    all pixel art (palette-letter arrays), the Scale2x smoothing, text and the logo
-src/audio.js      sound effects and a drum + bass loop per biome
+src/audio.js      plays the sound effects and one music track per biome from audio/
+src/tutorial.js   the first-flight tutorial (TUTORIAL_STEPS)
+audio/            CC0 music and sound effects (mp3) + CREDITS.txt
 ```
 
-## CrazyGames
+## Game portals (CrazyGames, Playgama)
 
-The game uses the [CrazyGames SDK v3](https://docs.crazygames.com/sdk/intro/), with all calls in `src/crazygames.js`.
-If the SDK isn't available (opened locally, offline, ad blocker), the game works normally and saves to localStorage.
+All portal code is in `src/platform.js`. The game only talks to its `Platform` object, which works with:
+- the [CrazyGames SDK v3](https://docs.crazygames.com/sdk/intro/)
+- [Playgama Bridge](https://wiki.playgama.com/playgama/bridge-sdk/api)
+- no SDK at all (opened locally, offline, ad blocker), where saving falls back to localStorage and "ads" finish instantly
 
-- **Gameplay events:** `gameplayStart` when a run starts or you resume, and `gameplayStop` on pause and Game Over. Pausing because the tab lost focus sends nothing, as the docs ask.
-- **Loading:** `loadingStart` / `loadingStop` while the game starts up.
-- **Celebrations:** `happytime` on a new high score and when you escape the Sky Tyrant.
-- **Saving:** the high score goes through `SDK.data` (cloud save for logged-in players).
-- **Mute:** CrazyGames' mute setting overrides the game's own M toggle.
-- **Ads:** a midgame ad plays when you press Retry on the Game Over screen. Input is blocked until it ends, sound is muted only while it actually plays, and if there's no ad the game just continues.
+| | CrazyGames | Playgama |
+|---|---|---|
+| Ready | `loadingStart` / `loadingStop` | `game_ready` message |
+| Gameplay | `gameplayStart` / `gameplayStop` (not on tab blur) | n/a |
+| Saving (high score) | `SDK.data` | `bridge.storage` (loaded once at start) |
+| Mute | `settings.muteAudio` | `isAudioEnabled` + `AUDIO_STATE_CHANGED` |
+| Pause | n/a | `PAUSE_STATE_CHANGED` pauses the game and its sound |
+| Ad on Game Over → Retry | `requestAd('midgame')` | `showInterstitial()` |
+| Celebration | `happytime` (new high score, boss beaten) | n/a |
 
-To make the upload zip (`index.html` must be at the top level):
+During an ad, input is blocked and sound is muted only while the ad really plays. If no ad comes, the game just continues.
+
+### Building the upload zips
+
+`index.html` has a `PORTAL_SDK` placeholder comment instead of an SDK script, so the plain folder runs anywhere.
+The packaging script makes one zip per portal, each loading only that portal's SDK. The Playgama zip also includes the required `playgama-bridge-config.json`:
 
 ```
-cd BrowserGame
-tar.exe -a -c -f ..\stone-age-dash.zip index.html style.css src
+powershell -ExecutionPolicy Bypass -File toolspackage.ps1
 ```
 
-Don't use PowerShell's `Compress-Archive` for this: in Windows PowerShell 5.1 it writes paths with backslashes, which can break the folders on the server.
+The zips are written to `dist/stone-age-dash-crazygames.zip` and `dist/stone-age-dash-playgama.zip`, with `index.html` at the top level.
+The script uses `tar.exe` so folder paths use forward slashes. Windows PowerShell's `Compress-Archive` writes backslashes, which break on some servers.
 
 ## Tweaking and extending
 
@@ -90,5 +104,6 @@ Don't use PowerShell's `Compress-Archive` for this: in Windows PowerShell 5.1 it
 - **Adding an enemy:** draw it in `SPRITE_DEFS`, add an entry to `ENEMY_TYPES` in `src/enemies.js`, then put its name in a biome's `spawns` list.
 - **Adding a sky obstacle:** add an entry to `HAZARDS` in `src/biomes.js`, draw it in `World.drawObstacle`, and add it to a biome's `spawns`.
 - **Adding an animal on the land:** draw it (side view), add it to `ANIMAL_SIZE` and to a biome's `animals` list.
-- **Adding a biome:** add an object to `BIOMES` in `src/biomes.js`, and a matching music pattern to `MUSIC` in `src/audio.js`.
+- **Adding a biome:** add an object to `BIOMES` in `src/biomes.js`, and its music file to `MUSIC_FILES` in `src/audio.js`.
+- **Changing a sound:** drop an mp3 into `audio/` and point `SFX_FILES` in `src/audio.js` at it. Keep `audio/CREDITS.txt` up to date.
 - **Adding a power-up:** add an entry to `POWERUP_TYPES` in `src/powerups.js`.

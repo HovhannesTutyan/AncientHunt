@@ -653,6 +653,7 @@ const World = {
   // keeping a minimum distance between dangers so every bit is passable.
   populate(z0, z1, calm) {
     const g = this.gen, biome = BIOMES[g.biome];
+    if (typeof Tutorial !== 'undefined' && Tutorial.active) calm = true;
     const minGap = g.speed * Game.minHazardGap();
     let z = Math.max(z0 + 40, g.lastDanger + minGap * 0.8);
     while (z < z1) {
@@ -740,7 +741,7 @@ const World = {
     biome.sky.forEach((c, i) => g.addColorStop(i / (biome.sky.length - 1), c));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, CONFIG.width, skyH);
-    Paint.rect(ctx, biome.sky[biome.sky.length - 1], 0, skyH, CONFIG.width, 180 - skyH);
+    Paint.rect(ctx, biome.sky[biome.sky.length - 1], 0, skyH, CONFIG.width, CONFIG.height - skyH);
     const layers = this.layerCanvases(biome);
     ctx.save();
     ctx.translate(0, dy);

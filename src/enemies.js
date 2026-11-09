@@ -312,7 +312,7 @@ const Boss = {
         Game.banner('IT GAVE UP!', '+' + CONFIG.boss.rewardCoins + ' COINS');
         Game.coins += CONFIG.boss.rewardCoins;
         Sound.play('escape');
-        CG.happytime();
+        Platform.happytime();
       }
     } else if (this.state === 'leave') {
       hb = 40 + this.t * 120; hy = P.y - 80 - this.t * 60;

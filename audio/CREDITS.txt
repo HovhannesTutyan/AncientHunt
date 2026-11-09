@@ -1,0 +1,24 @@
+Stone Age Dash - audio credits
+==============================
+
+Every sound and music file in this folder is released under CC0 1.0
+(public domain dedication): free to use, modify and distribute, also
+commercially, with no attribution required. Credit is given anyway.
+Files were converted to mp3 and their loudness was evened out.
+
+MUSIC
+  music-jungle.mp3     "Joyful Jungle" (140 BPM)        - opengameart.org/content/joyful-jungle
+  music-mountains.mp3  "Joyful Jungle" climax (155 BPM) - opengameart.org/content/joyful-jungle
+  music-ocean.mp3      "Jungle Loop"                    - opengameart.org/content/jungleloop
+  music-bridges.mp3    "Head in the Sand" seamless loop - opengameart.org/content/head-in-the-sand-seamless-loop
+  music-caves.mp3      "Deep Humidity"                  - opengameart.org/node/31864
+
+SOUND EFFECTS
+  sfx-swing.mp3                     "Swishes Sound Pack"                 - opengameart.org/content/swishes-sound-pack
+  sfx-hit, stomp, coin, gem,        "80 CC0 RPG SFX"                     - opengameart.org/content/80-cc0-rpg-sfx
+      break, fire, clang
+  sfx-hurt, roar, screech           "80 CC0 creature SFX"                - opengameart.org/content/80-cc0-creature-sfx
+  sfx-powerup, hatch, heal          Kenney "63 Digital sound effects"    - opengameart.org/content/63-digital-sound-effects-lasers-phasers-space-etc
+  sfx-creak                         Kenney "50 RPG sound effects"        - opengameart.org/content/50-rpg-sound-effects
+  sfx-select, click                 Kenney "Interface Sounds"            - opengameart.org/content/interface-sounds
+  sfx-gameover, escape              Kenney "85 Short music jingles"      - opengameart.org/content/85-short-music-jingles
