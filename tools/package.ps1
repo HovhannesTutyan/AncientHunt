@@ -34,6 +34,10 @@ foreach ($name in $portals.Keys) {
   Copy-Item (Join-Path $root 'style.css') $out
   Copy-Item (Join-Path $root 'src') $out -Recurse
   Copy-Item (Join-Path $root 'audio') $out -Recurse
+  Copy-Item (Join-Path $root 'fonts') $out -Recurse    # the font's licence (the font itself is embedded in src/font.js)
+  # the character pictures the game loads (not art/source, the big sheets they were cut from)
+  New-Item -ItemType Directory -Path (Join-Path $out 'art') | Out-Null
+  Copy-Item (Join-Path $root 'art\*.png') (Join-Path $out 'art')
   foreach ($f in $p.extra) { Copy-Item (Join-Path $root $f) $out }
 
   # index.html with this portal's SDK script in place of the placeholder comment
@@ -44,7 +48,7 @@ foreach ($name in $portals.Keys) {
 
   $zip = Join-Path $dist "stone-age-dash-$name.zip"
   Push-Location $out
-  $files = @('index.html', 'style.css', 'src', 'audio') + $p.extra
+  $files = @('index.html', 'style.css', 'src', 'audio', 'fonts', 'art') + $p.extra
   # Windows' own tar (Git Bash puts a different tar first on the PATH, which can't make zips)
   & "$env:SystemRoot\System32\tar.exe" -a -c -f $zip @files
   Pop-Location

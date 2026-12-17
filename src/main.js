@@ -2,7 +2,7 @@
    main.js  -  STONE AGE DASH: config, game loop, states, HUD, screens
    ---------------------------------------------------------------------
    Script load order (see index.html):
-     sprites -> audio -> biomes -> player -> enemies -> coins -> powerups -> main
+     sprites -> audio -> biomes -> weather -> player -> enemies -> coins -> powerups -> main
    Every other file only uses CONFIG inside functions, so it's fine that
    CONFIG is defined here, in the last file.
    ===================================================================== */
@@ -19,7 +19,7 @@ const CONFIG = {
   // 320 x 180 on a 16:9 screen, 180 x 180 in a square window, and so on.
   // (Portrait windows keep 180 wide and grow taller instead.) resize() sets these.
   width: 320, height: 180,
-  renderScale: 3,                 // drawn at 2-3x that resolution so it looks smooth, not blocky
+  renderScale: 3,                 // drawn at the screen's real resolution (2-6x), set by resize()
 
   // ---- Camera and the land far below ----
   track: {
@@ -32,7 +32,7 @@ const CONFIG = {
     focal: 70,                    // zoom: bigger = everything looks bigger
     horizon: 80,                  // screen row of the horizon
     nearClip: 20,                 // don't draw things closer to the camera than this
-    fogStart: 500, fogMax: 0.8,   // distant land fades into the sky colour
+    fogStart: 380, fogMax: 1,     // distant land fades into the biome's haze colour
     transitionLength: 300,        // length of the blend between two biomes
     camFollow: 0.6,               // how much the camera follows the hero sideways
   },
@@ -105,7 +105,9 @@ const Game = {
   highScore: 0, newHigh: false, finalScore: 0,
   shakeT: 0, shakeMag: 0, hitStop: 0,
   bannerT: 0, bannerTitle: '', bannerSub: '',
-  overT: 0, deathT: 0, touchUsed: false,
+  overT: 0, deathT: 0,
+  // Phones and tablets show touch hints from the start (switches on at the first touch anywhere too)
+  touchUsed: typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches,
 
   score() {
     return this.meters() + this.coins * CONFIG.score.coin + this.enemiesDefeated * CONFIG.score.enemy;
@@ -139,7 +141,7 @@ const Game = {
       shakeT: 0, hitStop: 0, deathT: 0, overT: 0,
     });
     World.reset(); Player.reset(); Enemies.reset(); Boss.reset(); Coins.reset(); Powerups.reset();
-    Particles.list = []; Ambient.list = [];
+    Particles.list = []; Ambient.list = []; Weather.reset();
     Sound.play('select');
     Sound.setBiome(0, 0);
     this.banner(BIOMES[0].name, 'ZONE 1');
@@ -319,25 +321,26 @@ const Ambient = {
   },
   draw(ctx) {
     for (const p of this.list) {
-      const x = Math.round(p.x), y = Math.round(p.y);
+      const x = p.x, y = p.y;
       switch (p.kind) {
         case 'fireflies': {
-          const glow = Math.sin(p.t * 4 + p.ph) > 0;
-          if (glow) Paint.rect(ctx, 'rgba(220,255,120,0.25)', x - 1, y - 1, 3, 3);
-          Paint.rect(ctx, glow ? '#f4ff8a' : '#8a9a3a', x, y, 1, 1);
+          const glow = 0.5 + 0.5 * Math.sin(p.t * 4 + p.ph);
+          Paint.circle(ctx, 'rgba(220,255,120,' + (0.25 * glow).toFixed(2) + ')', x, y, 2.2);
+          Paint.circle(ctx, glow > 0.5 ? '#f4ff8a' : '#b8c860', x, y, 0.6);
           break;
         }
-        case 'snow': Paint.rect(ctx, '#ffffff', x, y, p.size, p.size); break;
-        case 'spray': Paint.rect(ctx, p.t < 0.6 ? '#ffffff' : '#a2d2ea', x, y, 1, 1); break;
-        case 'embers': Paint.rect(ctx, Math.sin(p.t * 6 + p.ph) > 0 ? '#ffb45a' : '#e2582a', x, y, 1, 1); break;
-        case 'dust': Paint.rect(ctx, 'rgba(200,190,230,0.6)', x, y, 1, 1); break;
+        case 'snow': Paint.circle(ctx, 'rgba(255,255,255,0.9)', x, y, p.size * 0.55); break;
+        case 'spray': Paint.circle(ctx, p.t < 0.6 ? '#ffffff' : '#a2d2ea', x, y, 0.6); break;
+        case 'embers': Paint.circle(ctx, Math.sin(p.t * 6 + p.ph) > 0 ? '#ffc46a' : '#ff6a2a', x, y, 0.6); break;
+        case 'dust': Paint.circle(ctx, 'rgba(200,190,230,0.55)', x, y, 0.5); break;
       }
     }
     // Wind streaks in the mountains
     if (this.list.some(p => p.kind === 'snow') && Math.abs(this.wind) > 25) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 0.7; ctx.lineCap = 'round';
       for (let i = 0; i < 4; i++) {
         const y = 30 + i * 31, x = CONFIG.width - ((Game.time * 260 + i * 97) % (CONFIG.width + 60));
-        Paint.rect(ctx, 'rgba(255,255,255,0.35)', Math.round(x), y, 14, 1);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 14, y); ctx.stroke();
       }
     }
   },
@@ -358,18 +361,17 @@ const Lighting = {
     const lc = this.ctx;
     lc.globalCompositeOperation = 'source-over';
     lc.clearRect(0, 0, CONFIG.width, CONFIG.height);
-    lc.fillStyle = `rgba(6,2,16,${darkness.toFixed(3)})`;
+    lc.fillStyle = `rgba(10,5,30,${darkness.toFixed(3)})`;
     lc.fillRect(0, 0, CONFIG.width, CONFIG.height);
     lc.globalCompositeOperation = 'destination-out';
     const lights = World.lightList.slice();
     if (heroLight) lights.push(heroLight);
     for (const [x, y, r] of lights) {
       if (r < 2 || x < -r || x > CONFIG.width + r) continue;
-      // Hard "steps" in the gradient give a retro banded look
+      // A soft pool of light
       const g = lc.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.5, 'rgba(0,0,0,1)');
-      g.addColorStop(0.51, 'rgba(0,0,0,0.65)'); g.addColorStop(0.75, 'rgba(0,0,0,0.65)');
-      g.addColorStop(0.76, 'rgba(0,0,0,0.3)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.45, 'rgba(0,0,0,0.92)');
+      g.addColorStop(0.75, 'rgba(0,0,0,0.45)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       lc.fillStyle = g;
       lc.fillRect(x - r, y - r, r * 2, r * 2);
     }
@@ -382,6 +384,21 @@ const Lighting = {
 // =====================================================================
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+
+// If this device cannot keep up, the picture is drawn with slightly fewer
+// pixels: still sharp, and the game stays smooth. It is checked over a few
+// seconds of play and only ever steps down (so it never flickers back and forth).
+const Quality = {
+  scale: 1, frames: 0, slow: 0,
+  tick(dt) {                                   // dt = real seconds since the last frame
+    if (dt > 0.1 || document.hidden || Game.state !== 'playing') return;   // hiccups and hidden tabs don't count
+    this.frames++;
+    if (dt > 1 / 48) this.slow++;
+    if (this.frames < 150) return;
+    if (this.slow > this.frames * 0.4 && this.scale > 0.6) { this.scale = Math.max(0.6, this.scale - 0.14); resize(); }
+    this.frames = this.slow = 0;
+  },
+};
 // Fill the whole window, whatever its shape: no empty bars, nothing stretched.
 // The game is 180 units tall and as wide as the window's shape needs.
 function resize() {
@@ -389,8 +406,9 @@ function resize() {
   const aspect = ww / wh;
   if (aspect >= 1) { CONFIG.width = Math.round(180 * aspect); CONFIG.height = 180; }
   else { CONFIG.width = 180; CONFIG.height = Math.round(180 / aspect); }
-  // Draw at about the screen's real pixel density (2x-3x), for sharp edges
-  CONFIG.renderScale = clamp(Math.ceil(wh * (window.devicePixelRatio || 1) / CONFIG.height), 2, 3);
+  // Draw at the screen's real pixel density, so every edge is sharp
+  // (capped at 6x = 1080 rows, which keeps it fast on 4K screens)
+  CONFIG.renderScale = clamp(wh * (window.devicePixelRatio || 1) / CONFIG.height * Quality.scale, 2, 6);
   canvas.width = Math.round(CONFIG.width * CONFIG.renderScale);
   canvas.height = Math.round(CONFIG.height * CONFIG.renderScale);
   canvas.style.width = ww + 'px';
@@ -462,6 +480,7 @@ function update(dt) {
   Game.shakeT = Math.max(0, Game.shakeT - dt);
   if (Game.shakeT <= 0) Game.shakeMag = 0;
   Game.bannerT = Math.max(0, Game.bannerT - dt);
+  if (Game.state !== 'playing') Weather.hush();   // no rain or wind sound on the title, pause and game over screens
 
   if (Game.state === 'title') {
     Ambient.update(dt, 0);
@@ -503,6 +522,7 @@ function updatePlaying(dt) {
   Powerups.update(dt);
   Particles.update(dt);
   Ambient.update(dt, Player.z);
+  Weather.update(dt);
 
   // Entering a new biome?
   let latest = null;
@@ -534,7 +554,7 @@ function render() {
   // Draw in 320x180 "game units"; the canvas itself is renderScale times bigger
   ctx.setTransform(CONFIG.renderScale, 0, 0, CONFIG.renderScale, 0, 0);
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingQuality = 'low';     // 'high' halves the frame rate on laptop graphics; Sprites.mip keeps small things smooth instead
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, CONFIG.width, CONFIG.height);
   if (Game.state === 'title') { drawTitle(); drawMuteButton(); return; }
@@ -546,7 +566,10 @@ function render() {
   }
   World.beginFrame(Game.camZ, Game.camX, Game.camY);
   World.drawBackground(ctx, Game.time);
+  Weather.drawSky(ctx);                  // storm clouds and lightning, behind the world
   World.drawRoad(ctx, Game.time);
+  World.drawPatches(ctx);
+  World.drawHaze(ctx);
 
   // Everything else is collected, sorted far -> near, and drawn in that order
   const list = [];
@@ -568,6 +591,7 @@ function render() {
     const flicker = Math.sin(Game.time * 13) * 2 + Math.sin(Game.time * 7) * 1.5;
     Lighting.draw(ctx, dark, p ? [p.sx, p.sy, (Player.torchT > 0 ? 100 : 75) + flicker] : null);
   }
+  Weather.drawFront(ctx);                // rain, snow, ash and the flash of lightning, in front of the world
   ctx.restore();
 
   drawHUD();
@@ -581,8 +605,7 @@ function render() {
 function drawMuteButton() {
   const b = MUTE_BUTTON, on = !Sound.isSilent() || (!Sound.muted && !Sound.silencedBy.portal);
   const muted = Sound.muted || Sound.silencedBy.portal;
-  ctx.fillStyle = 'rgba(10,6,4,0.55)';
-  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(b.x, b.y, b.w, b.h, 2) : ctx.rect(b.x, b.y, b.w, b.h); ctx.fill();
+  pill(b.x, b.y + 0.5, b.w, b.h - 1, 3);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(b.x + 2.5, b.y + 4.5, 2, 3);
   ctx.beginPath(); ctx.moveTo(b.x + 4.5, b.y + 4.5); ctx.lineTo(b.x + 7, b.y + 2.5); ctx.lineTo(b.x + 7, b.y + 9.5); ctx.lineTo(b.x + 4.5, b.y + 7.5); ctx.closePath(); ctx.fill();
@@ -599,16 +622,37 @@ function drawMuteButton() {
 
 const pad = (n, len) => String(n).padStart(len, '0');
 
+// A rounded, translucent "glass" panel for the HUD
+function pill(x, y, w, h, r = h / 2) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(14,8,24,0.5)';
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 0.6; ctx.stroke();
+  ctx.restore();
+}
+
 function drawHUD() {
   const T = Sprites.text.bind(Sprites);
-  Paint.rect(ctx, 'rgba(10,6,4,0.5)', 0, 0, CONFIG.width, 13);
-  for (let i = 0; i < CONFIG.maxHearts; i++) Sprites.draw(ctx, 'heart', i < Game.hearts ? 0 : 1, 8 + i * 10, 11);
-  Sprites.draw(ctx, 'coin', 0, 44, 12);
-  T(ctx, 'X' + pad(Game.coins, 3), 50, 4, '#ffe25a', { shadow: '#1a0e0a' });
+  const W = CONFIG.width, rightEnd = W - (Game.touchUsed ? 30 : 16);
+  // hearts + coins on the left, score in the middle, best score on the right
+  pill(2, 1.5, 70, 11);
+  for (let i = 0; i < CONFIG.maxHearts; i++) Sprites.draw(ctx, 'heart', i < Game.hearts ? 0 : 1, 9 + i * 10, 11);
+  Sprites.draw(ctx, 'coin', 0, 42.5, 11.5);
+  T(ctx, 'x' + pad(Game.coins, 3), 48.5, 4, '#ffe25a', { shadow: '#1a0e0a' });
   // (on narrow screens the word SCORE is left out so nothing overlaps)
-  T(ctx, (CONFIG.width < 260 ? '' : 'SCORE ') + pad(Game.score(), 6), CONFIG.width / 2 + 8, 4, '#ffffff', { align: 'center', shadow: '#1a0e0a' });
-  T(ctx, 'HI ' + pad(Math.max(Game.highScore, Game.score()), 6), CONFIG.width - (Game.touchUsed ? 32 : 18), 4, '#b8d8ff', { align: 'right', shadow: '#1a0e0a' });
-  if (Game.touchUsed) { const b = PAUSE_BUTTON; Paint.rect(ctx, '#ffffff', b.x + 4, b.y + 3, 2, 7); Paint.rect(ctx, '#ffffff', b.x + 8, b.y + 3, 2, 7); }
+  const scoreText = (W < 260 ? '' : 'SCORE ') + pad(Game.score(), 6);
+  const sw = Sprites.textWidth(scoreText, 1, ctx) + 12, sx = clamp(W / 2 + 4, 74 + sw / 2, rightEnd - 52 - sw / 2);
+  pill(sx - sw / 2, 1.5, sw, 11);
+  T(ctx, scoreText, sx, 4, '#ffffff', { align: 'center', shadow: '#1a0e0a' });
+  const hiText = 'HI ' + pad(Math.max(Game.highScore, Game.score()), 6), hw = Sprites.textWidth(hiText, 1, ctx) + 10;
+  pill(rightEnd - hw, 1.5, hw, 11);
+  T(ctx, hiText, rightEnd - 5, 4, '#b8d8ff', { align: 'right', shadow: '#1a0e0a' });
+  if (Game.touchUsed) {
+    const b = PAUSE_BUTTON;
+    pill(b.x, b.y + 0.5, b.w, b.h - 1, 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.roundRect(b.x + 4, b.y + 3, 1.8, 6, 0.8); ctx.roundRect(b.x + 7.4, b.y + 3, 1.8, 6, 0.8); ctx.fill();
+  }
   // Biome name and distance
   const name = BIOMES[Game.biome].name + (Game.loop > 0 ? '  LOOP ' + (Game.loop + 1) : '');
   T(ctx, name, CONFIG.width - 4, 17, '#ffffff', { align: 'right', shadow: '#1a0e0a' });
@@ -620,8 +664,9 @@ function drawHUD() {
     if (t <= 0) continue;
     const img = Sprites.sheets[sprite].frames[0];
     ctx.drawImage(img, 4, y, img.lw * 0.7, img.lh * 0.7);
-    Paint.rect(ctx, '#1a0e0a', 15, y + 3, 32, 4);
-    Paint.rect(ctx, t < 2 && Math.floor(t * 8) % 2 ? '#ff5a4a' : '#7cf07a', 16, y + 4, Math.round(30 * t / max), 2);
+    pill(14.5, y + 2.5, 33, 5);
+    ctx.fillStyle = t < 2 && Math.floor(t * 8) % 2 ? '#ff5a4a' : '#7cf07a';
+    ctx.beginPath(); ctx.roundRect(16, y + 3.8, Math.max(2.4, 30 * t / max), 2.4, 1.2); ctx.fill();
     y += 12;
   }
   // Big banner when entering a biome (or for the T-Rex)
@@ -633,11 +678,19 @@ function drawHUD() {
   }
 }
 
+// A rounded panel with a warm border and a soft shadow (pause / game over)
 function panel(x, y, w, h) {
-  Paint.rect(ctx, 'rgba(10,6,4,0.82)', x, y, w, h);
-  Paint.rect(ctx, '#8a5a2e', x, y, w, 2); Paint.rect(ctx, '#8a5a2e', x, y + h - 2, w, 2);
-  Paint.rect(ctx, '#8a5a2e', x, y, 2, h); Paint.rect(ctx, '#8a5a2e', x + w - 2, y, 2, h);
-  Paint.rect(ctx, '#d48a3a', x + 2, y + 2, w - 4, 1);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath(); ctx.roundRect(x + 1.5, y + 2.5, w, h, 8); ctx.fill();
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, 'rgba(58,34,52,0.96)'); g.addColorStop(1, 'rgba(26,14,26,0.96)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill();
+  ctx.strokeStyle = '#e2a04a'; ctx.lineWidth = 1.4; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 0.6;
+  ctx.beginPath(); ctx.roundRect(x + 2.2, y + 2.2, w - 4.4, h - 4.4, 6); ctx.stroke();
+  ctx.restore();
 }
 
 function drawPause() {
@@ -674,6 +727,38 @@ function drawGameOver() {
   }
 }
 
+// The grassy cliff on the title screen: rounded edge, layered soil, a few stones
+function drawCliff(x0, y0, W, H) {
+  ctx.save();
+  const body = () => {
+    ctx.beginPath();
+    ctx.moveTo(x0 + 4, H + 1); ctx.lineTo(x0 + 1, y0 + 14); ctx.quadraticCurveTo(x0, y0 + 2, x0 + 8, y0); ctx.lineTo(W + 1, y0); ctx.lineTo(W + 1, H + 1); ctx.closePath();
+  };
+  body();
+  ctx.fillStyle = (() => { const g = ctx.createLinearGradient(0, y0, 0, H); g.addColorStop(0, '#9a6a3e'); g.addColorStop(0.5, '#7a4a2a'); g.addColorStop(1, '#4a2a14'); return g; })();
+  ctx.fill();
+  ctx.strokeStyle = '#2a1408'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(40,20,8,0.35)'; ctx.lineWidth = 1.2;
+  for (let y = y0 + 16; y < H; y += 11) { ctx.beginPath(); ctx.moveTo(x0, y); ctx.bezierCurveTo(x0 + 30, y + 3, x0 + 70, y - 3, W, y + 1); ctx.stroke(); }
+  for (const [sx, sy, r] of [[x0 + 18, y0 + 22, 3], [x0 + 52, y0 + 34, 2.4], [x0 + 86, y0 + 20, 2.8], [x0 + 32, y0 + 44, 2.2], [x0 + 100, y0 + 42, 3]]) {
+    ctx.fillStyle = '#b8a88e'; ctx.beginPath(); ctx.ellipse(sx, sy, r * 1.3, r, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.ellipse(sx - r * 0.4, sy - r * 0.4, r * 0.5, r * 0.3, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(x0, y0 + 4, 6, H - y0);
+  ctx.restore();
+  // grass on top, hanging a little over the edge
+  ctx.fillStyle = (() => { const g = ctx.createLinearGradient(0, y0 - 3, 0, y0 + 6); g.addColorStop(0, '#9ae25a'); g.addColorStop(1, '#4a9a2a'); return g; })();
+  ctx.strokeStyle = '#1e3a10'; ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(x0 - 1, y0 + 4);
+  for (let x = x0; x <= W + 4; x += 4) ctx.quadraticCurveTo(x + 2, y0 + 6.5 + Math.sin(x) * 1.2, x + 4, y0 + 4);
+  ctx.lineTo(W + 4, y0 - 1.5); ctx.lineTo(x0 + 6, y0 - 1.5); ctx.quadraticCurveTo(x0 - 1, y0 - 1, x0 - 1, y0 + 4);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#6ac43a'; ctx.lineWidth = 0.7; ctx.lineCap = 'round';
+  for (let x = x0 + 4; x < W; x += 3.3) { const h = 1.6 + (x * 7 % 3) * 0.6; ctx.beginPath(); ctx.moveTo(x, y0 - 1); ctx.lineTo(x + 0.6, y0 - 1 - h); ctx.stroke(); }
+}
+
 function drawTitle() {
   const t = Game.time;
   // Tall (portrait) windows: the scenery sits at the bottom, the sky fills the top
@@ -684,16 +769,9 @@ function drawTitle() {
   World.drawBiomeBackground(ctx, 0, TITLE_CAM + Math.sin(t * 0.2) * 20, t);
   ctx.restore();
   // The cliff the hero stands on
-  const tiles = Sprites.tilesFor('jungle', BIOMES[0].tiles);
   const W = CONFIG.width, H = CONFIG.height, narrow = W < 260, ts = narrow ? 0.8 : 1;
   const cliffX = W - 114, cliffY = H - 56;
-  for (let x = cliffX; x < W; x += 16) {
-    ctx.drawImage(tiles.top, x, cliffY, 16, 8);
-    for (let y = cliffY + 8; y < H; y += 16) ctx.drawImage(tiles.fill, x, y, 16, 16);
-    for (let gx = 0; gx < 16; gx += 3) if ((x + gx) % 7 < 3) Paint.rect(ctx, '#9ade4a', x + gx, cliffY - 2, 1, 2);
-  }
-  Paint.rect(ctx, '#1a0e0a', cliffX, cliffY, 1, H - cliffY);
-  Paint.rect(ctx, 'rgba(0,0,0,0.3)', cliffX + 1, cliffY + 3, 3, H - cliffY - 3);
+  drawCliff(cliffX, cliffY, W, H);
   // Hero: idle with blinking, then a victory pose with the club raised
   const victory = (t % 6) > 3.6;
   const blink = (t % 2.7) < 0.12;
@@ -702,14 +780,16 @@ function drawTitle() {
   // Logo (shrinks to fit narrow screens) and prompts under it
   const logo = Sprites.logo, lw = Math.min(logo.lw, W - 8), lh = lw * logo.lh / logo.lw;
   const lx = narrow ? (W - lw) / 2 : 4;
-  Sprites.blit(ctx, logo, lx, 6 + Math.sin(t * 1.5), lw, lh);
-  const tx = narrow ? W / 2 : lx + lw / 2, ty = narrow ? lh + 12 : 92;
+  const oy = extra * 0.32;   // tall screens: the logo sits lower, in the middle of the open sky
+  Sprites.blit(ctx, logo, lx, 6 + oy + Math.sin(t * 1.5), lw, lh);
+  const tx = narrow ? W / 2 : lx + lw / 2, ty = (narrow ? lh + 12 : 92) + oy;
   if (Math.floor(t * 2.2) % 2 === 0) Sprites.text(ctx, Game.touchUsed ? 'TAP TO START' : 'PRESS SPACE', tx, ty, '#ffffff', { align: 'center', outline: '#1a0e0a', scale: ts });
   Sprites.text(ctx, 'HI SCORE ' + pad(Game.highScore, 6), tx, ty + 13 * ts, '#ffe25a', { align: 'center', outline: '#1a0e0a', scale: ts });
   // Short control hints (the first flight teaches them properly)
-  Paint.rect(ctx, 'rgba(10,6,4,0.65)', 0, H - 17, W, 17);
-  Sprites.text(ctx, Game.touchUsed ? 'DRAG TO STEER  -  TAP TO SWING' : 'FLY: ARROWS / WASD   CLUB: SPACE / X', W / 2, H - 14, '#ffffff', { align: 'center', scale: ts });
-  Sprites.text(ctx, 'PAUSE: P   MUTE: M', W / 2, H - 7, '#c8c8c8', { align: 'center', scale: ts });
+  const hw = Math.min(W - 8, Sprites.textWidth('FLY: ARROWS / WASD   CLUB: SPACE / X', ts, ctx) + 24);
+  pill(W / 2 - hw / 2, H - 22, hw, 19.5, 6);
+  Sprites.text(ctx, Game.touchUsed ? 'DRAG TO STEER  -  TAP TO SWING' : 'FLY: ARROWS / WASD   CLUB: SPACE / X', W / 2, H - 18.5, '#ffffff', { align: 'center', scale: ts });
+  Sprites.text(ctx, Game.touchUsed ? 'PAUSE AND SOUND: TOP RIGHT' : 'PAUSE: P   MUTE: M', W / 2, H - 10.5, '#c8c8c8', { align: 'center', scale: ts });
 }
 
 // =====================================================================
@@ -718,8 +798,10 @@ function drawTitle() {
 let lastTime = performance.now();
 let accumulator = 0;
 let firstFrameShown = false;
-function startGame() {
-  Sprites.init();
+async function startGame() {
+  await GameFont.ready;   // the rounded font (falls back to a system font if it cannot load)
+  VectorArt.init();       // paints the code-drawn sprites (items, scenery, clouds, logo)
+  await ImageArt.loading; // the character pictures from art/ (already loading since the page opened)
   World.reset();          // so the title screen has a world to look at
   Player.reset();
   loadHighScore();        // saved data was loaded by Platform.init
@@ -727,6 +809,7 @@ function startGame() {
   requestAnimationFrame(frame);
 }
 function frame(now) {
+  Quality.tick((now - lastTime) / 1000);
   accumulator += Math.min(0.25, (now - lastTime) / 1000);   // avoid a huge catch-up after a tab switch
   lastTime = now;
   let steps = 0;

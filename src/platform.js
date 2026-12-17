@@ -28,8 +28,9 @@ const Platform = {
   language: 'en',
 
   async init() {
+    let timer = null;
     try {
-      const timeout = new Promise((_, no) => setTimeout(() => no(new Error('SDK start timed out')), 10000));
+      const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error('SDK start timed out')), 10000); });
       if (window.bridge && window.bridge.initialize) await Promise.race([this.initPlaygama(), timeout]);
       else if (window.CrazyGames && window.CrazyGames.SDK) await Promise.race([this.initCrazyGames(), timeout]);
     } catch (e) {
@@ -37,6 +38,7 @@ const Platform = {
       this.name = 'none';
       this.ready = false;
     }
+    clearTimeout(timer);   // no stray "timed out" error once the SDK has answered
     return this.ready;
   },
 

@@ -2,15 +2,15 @@
    enemies.js  -  flying dinosaurs and the giant red boss
    ---------------------------------------------------------------------
    HOW TO ADD A NEW ENEMY
-   1. Draw it in sprites.js (SPRITE_DEFS).
+   1. Add its pictures to IMAGE_ART in images.js (flying poses, and one knocked-out pose).
    2. Add an entry to ENEMY_TYPES below:
         sprite   - sprite sheet name;  k - draw size multiplier
+        out      - sprite sheet of its knocked-out picture
         approach - how fast it flies toward the hero (units/s). Used to
                    spawn it far enough ahead that you meet it at the
                    spot the generator planned (that keeps spacing fair)
         hit      - [width, height, depth] of its (forgiving) hitbox
         club / fire - can it be beaten by the club / by fireballs?
-        defeat   - 'tumble' (knocked out of the sky) or 'shatter'
         init(e), update(e, dt) - set up / behave every frame
    3. Put its name in a biome's spawns list in biomes.js.
    Each enemy "e" has x (sideways), y (height), z (along the track),
@@ -20,8 +20,8 @@
 const ENEMY_TYPES = {
   // Pterodactyl: cruises toward you, then swoops at where you are.
   ptero: {
-    sprite: 'pteroF', approach: 60, hit: [24, 12, 12], reserve: 30,
-    club: true, fire: true, defeat: 'tumble',
+    sprite: 'pteroF', out: 'pteroOut', approach: 60, hit: [24, 12, 12], reserve: 30,
+    club: true, fire: true,
     init(e) { e.x = rand(-100, 100); e.y = rand(200, 290); e.state = 'cruise'; },
     update(e, dt) {
       if (e.state === 'cruise') {
@@ -46,8 +46,8 @@ const ENEMY_TYPES = {
   },
   // Red flying dinosaur with big hands: hovers in front of you, tracks you, then lunges to GRAB.
   redClaw: {
-    sprite: 'redClaw', k: 1.3, approach: 90, hit: [24, 18, 14], reserve: 40,
-    club: true, fire: true, defeat: 'tumble',
+    sprite: 'redClaw', out: 'redClawOut', k: 1.3, approach: 90, hit: [24, 18, 14], reserve: 40,
+    club: true, fire: true,
     init(e) { e.x = rand(-90, 90); e.y = rand(190, 270); e.state = 'come'; },
     update(e, dt) {
       const P = Player;
@@ -74,8 +74,8 @@ const ENEMY_TYPES = {
   },
   // Giant dragonfly: weaves from side to side and up and down.
   dragonfly: {
-    sprite: 'dragonfly', k: 1.4, approach: 30, hit: [16, 10, 10], reserve: 30,
-    club: true, fire: true, defeat: 'tumble',
+    sprite: 'dragonfly', out: 'dragonflyOut', k: 1.4, approach: 30, hit: [16, 10, 10], reserve: 30,
+    club: true, fire: true,
     init(e) { e.ph = Math.random() * 6; e.cy = rand(190, 260); },
     update(e, dt) {
       e.z -= e.v * dt;
@@ -90,8 +90,8 @@ const ENEMY_TYPES = {
   birds: { approach: 50, reserve: 50, group: 'bird' },
   bats: { approach: 70, reserve: 50, group: 'bat' },
   bird: {
-    sprite: 'bird', k: 1.2, approach: 50, hit: [10, 6, 8],
-    club: true, fire: true, defeat: 'tumble',
+    sprite: 'bird', out: 'birdOut', k: 1.2, approach: 50, hit: [10, 6, 8],
+    club: true, fire: true,
     update(e, dt) {
       e.z -= e.v * dt;
       e.x += e.vx * dt;
@@ -101,8 +101,8 @@ const ENEMY_TYPES = {
     },
   },
   bat: {
-    sprite: 'bat', k: 1.3, approach: 70, hit: [9, 7, 8],
-    club: true, fire: true, defeat: 'tumble',
+    sprite: 'bat', out: 'batOut', k: 1.3, approach: 70, hit: [9, 7, 8],
+    club: true, fire: true,
     update(e, dt) {
       e.z -= e.v * dt;
       e.x += Math.sin(e.t * 2 + e.ph) * 30 * dt;
@@ -157,8 +157,7 @@ const Enemies = {
 
   defeat(e) {
     if (e.dead) return;
-    const def = ENEMY_TYPES[e.type];
-    e.dead = true; e.deadT = 0; e.style = def.defeat;
+    e.dead = true; e.deadT = 0;
     Game.enemiesDefeated++;
     Particles.text(e.x, e.y + 16, e.z, '+25', '#ffe25a');
     Sound.play('hit');
@@ -179,7 +178,7 @@ const Enemies = {
       }
       e.t += dt;
       if (e.dead) {
-        // Knocked out of the sky, spinning
+        // Knocked out of the sky
         e.deadT += dt;
         e.vy -= 400 * dt; e.x += e.vx * dt; e.z += e.vz * dt; e.y += e.vy * dt;
         if (e.y < -50) e.gone = true;
@@ -210,9 +209,8 @@ const Enemies = {
 
   drawOne(ctx, e, t) {
     const def = ENEMY_TYPES[e.type];
-    const img = World.img(def.sprite, e.frame, e.flip);
     if (!e.dead) {
-      World.sprite(ctx, img, e.x, e.y, e.z, def.k || 1, { center: true, noClip: true });
+      World.sprite(ctx, World.img(def.sprite, e.frame, e.flip), e.x, e.y, e.z, def.k || 1, { center: true, noClip: true });
       // The red grabber's hands glow just before it lunges
       if (e.type === 'redClaw' && e.state === 'stalk' && e.st > CONFIG.redClawStalk - 0.5 && Math.floor(t * 16) % 2) {
         const p = World.project(e.x, e.y - 8, e.z);
@@ -220,12 +218,8 @@ const Enemies = {
       }
       return;
     }
-    // Defeated: upside down, falling, with stars spinning
-    const p = World.sprite(ctx, img, e.x, e.y, e.z, def.k || 1, { flipY: true, center: true, noClip: true });
-    if (p) for (let i = 0; i < 3; i++) {
-      const a = e.deadT * 9 + i * 2.1;
-      Sprites.draw(ctx, 'star', 0, p.sx + Math.cos(a) * 8, p.sy + 12 + Math.sin(a) * 3);
-    }
+    // Knocked out: its dizzy picture, rocking from side to side as it falls
+    World.sprite(ctx, World.img(def.out, 0, e.flip), e.x, e.y, e.z, def.k || 1, { center: true, noClip: true, rot: Math.sin(e.deadT * 8) * 0.5 });
   },
 };
 
@@ -240,13 +234,13 @@ const Enemies = {
    and it backs off for a while after every hit. Survive and it gives up.
    ===================================================================== */
 const Boss = {
-  state: 'off', t: 0, x: 0, y: 0, back: 160, roarT: 0, grabT: 0, warnT: 0, biteT: 0, tx: 0, ty: 0, hits: 0, hitThisGrab: false,
+  state: 'off', t: 0, x: 0, y: 0, back: 160, roarT: 0, roarShow: 0, grabT: 0, warnT: 0, biteT: 0, tx: 0, ty: 0, hits: 0, hitThisGrab: false,
 
   reset() { this.state = 'off'; this.t = 0; },
   get active() { return this.state !== 'off'; },
 
   start() {
-    Object.assign(this, { state: 'enter', t: 0, back: 160, roarT: 0.2, grabT: 2.5, warnT: 0, biteT: 0, hits: 0, x: Player.x + 60, y: Player.y - 60 });
+    Object.assign(this, { state: 'enter', t: 0, back: 160, roarT: 0.2, roarShow: 1.2, grabT: 2.5, warnT: 0, biteT: 0, hits: 0, x: Player.x + 60, y: Player.y - 60 });
     Game.banner('SKY TYRANT!', 'FLY OUT OF THE RED RING!');
     Sound.play('roar');
     Game.shake(4, 1.0);
@@ -265,7 +259,7 @@ const Boss = {
     if (this.state === 'off') return;
     const P = Player;
     this.t += dt;
-    this.roarT -= dt; this.grabT -= dt;
+    this.roarT -= dt; this.grabT -= dt; this.roarShow -= dt;
     // Where it hangs around: behind you, off to one side and below
     let hx = P.x + (P.x > 0 ? -80 : 80), hy = P.y - 10, hb = 70;
     if (this.state === 'enter') {
@@ -301,6 +295,7 @@ const Boss = {
       // Roar: shake the sky and drop rocks from above
       if (this.roarT <= 0) {
         this.roarT = rand(4, 5.5);
+        this.roarShow = 0.9;                                 // mouth wide open for a moment
         Sound.play('roar');
         Game.shake(4, 0.7);
         for (let i = 0; i < 3; i++) {
@@ -346,7 +341,8 @@ const Boss = {
 
   draw(ctx, t) {
     const grabbing = this.biteT > 0 || this.warnT > 0;
-    const img = Sprites.sheets.redClaw.frames[grabbing ? 1 : Math.floor(t * 5) % 2];
-    World.sprite(ctx, img, this.x, this.y, Player.z - this.back, 2.3, { center: true, noClip: true });
+    const img = World.img('tyrant', grabbing ? 2 : this.roarShow > 0 ? 1 : 0);    // its pictures: flying, roaring, grabbing
+    // (it bobs up and down as it beats its wings)
+    World.sprite(ctx, img, this.x, this.y + Math.sin(t * 7) * 3, Player.z - this.back, 2.3, { center: true, noClip: true, solid: true, alpha: 0.88 });
   },
 };

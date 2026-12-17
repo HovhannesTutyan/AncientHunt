@@ -22,3 +22,7 @@ SOUND EFFECTS
   sfx-creak                         Kenney "50 RPG sound effects"        - opengameart.org/content/50-rpg-sound-effects
   sfx-select, click                 Kenney "Interface Sounds"            - opengameart.org/content/interface-sounds
   sfx-gameover, escape              Kenney "85 Short music jingles"      - opengameart.org/content/85-short-music-jingles
+
+WEATHER SOUNDS
+  Thunder, the volcano and cave rumbles, rain and wind are not recordings:
+  the game makes them itself from filtered noise (see src/audio.js).
